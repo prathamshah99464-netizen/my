@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/i18n.ts","./src/main.tsx","./src/mockdata.ts","./src/components/header.tsx","./src/components/screenastart.tsx","./src/components/screenbupload.tsx","./src/components/screencsettings.tsx","./src/components/screendpayment.tsx","./src/components/screenesuccess.tsx"],"version":"5.9.3"}

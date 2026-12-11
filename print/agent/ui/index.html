@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Pratham's Home — Print Agent</title>
+    <style>
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        margin: 0;
+        padding: 16px;
+        background: #f8fafc;
+        color: #0f172a;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 14px;
+        margin-bottom: 12px;
+      }
+      .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+      h1 { font-size: 16px; margin: 0; }
+      h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; margin: 0 0 8px 0; }
+      .badge {
+        display: inline-block;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 700;
+      }
+      .online { background: #dcfce7; color: #166534; }
+      .offline { background: #fee2e2; color: #991b1b; }
+      .free { background: #dbeafe; color: #1e40af; }
+      label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: #334155; }
+      input, select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        margin-bottom: 10px;
+        font-size: 13px;
+      }
+      button {
+        padding: 9px 14px;
+        border-radius: 8px;
+        border: none;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn-primary { background: #2563eb; color: #ffffff; width: 100%; }
+      .btn-secondary { background: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; }
+      .btn-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+      .log-item {
+        font-size: 12px;
+        padding: 6px 0;
+        border-bottom: 1px solid #f1f5f9;
+      }
+      .muted { font-size: 12px; color: #64748b; }
+      .error { color: #b91c1c; font-size: 12px; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <div class="card row">
+      <div>
+        <h1>Pratham's Home Print Agent</h1>
+        <div id="printerSubtitle" class="muted">Loading...</div>
+      </div>
+      <span id="connBadge" class="badge offline">UNPAIRED</span>
+    </div>
+
+    <div id="pairingCard" class="card" style="display: none;">
+      <h2>Pair with Shop Server</h2>
+      <label>Server URL</label>
+      <input id="serverUrl" value="http://localhost:4000" />
+      <label>One-Time Pairing Code (Demo: CAMPUS-2026)</label>
+      <input id="pairingCode" placeholder="e.g. CAMPUS-2026" />
+      <button id="pairBtn" class="btn-primary">Pair Print Agent</button>
+      <div id="pairError" class="error"></div>
+    </div>
+
+    <div id="activeJobCard" class="card" style="display: none; border-color: #93c5fd; background: #eff6ff;">
+      <div class="row">
+        <h2 style="color: #1d4ed8;">Active Print Job</h2>
+        <span id="activeFreeBadge" class="badge free" style="display: none;">FREE (admin)</span>
+      </div>
+      <div id="activeJobTitle" style="font-weight: 700; font-size: 14px;"></div>
+      <div id="activeJobSettings" class="muted" style="margin-top: 3px;"></div>
+      <div id="activeJobStage" style="margin-top: 6px; font-size: 13px; font-weight: 600; color: #1d4ed8;"></div>
+    </div>
+
+    <div id="settingsCard" class="card" style="display: none;">
+      <h2>Printer & Queue Settings</h2>
+      <label>Target Windows Printer</label>
+      <select id="printerSelect"></select>
+      <div class="row" style="margin-bottom: 10px;">
+        <label style="margin: 0;"><input id="autoStartChk" type="checkbox" style="width: auto; margin: 0 6px 0 0;" />Auto-start with Windows</label>
+        <label style="margin: 0;"><input id="pausedChk" type="checkbox" style="width: auto; margin: 0 6px 0 0;" />Pause Queue</label>
+      </div>
+      <div class="row">
+        <button id="testPrintBtn" class="btn-secondary" style="flex: 1;">Send Test Print</button>
+        <button id="openOutBtn" class="btn-secondary" style="flex: 1;">Open Virtual PDFs</button>
+      </div>
+      <div id="testPrintMsg" class="muted" style="margin-top: 6px;"></div>
+      <div style="margin-top: 10px; text-align: right;">
+        <button id="unpairBtn" class="btn-danger">Unpair Agent</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Recent Jobs</h2>
+      <div id="logsContainer" class="muted">No print jobs yet.</div>
+    </div>
+
+    <script>
+      const api = window.agentApi;
+      let printersLoaded = false;
+
+      async function render(state) {
+        const badge = document.getElementById('connBadge');
+        badge.textContent = state.connectionStatus;
+        badge.className = 'badge ' + (state.connectionStatus === 'CONNECTED' ? 'online' : 'offline');
+
+        document.getElementById('printerSubtitle').textContent = state.isPaired
+          ? `${state.config.shopName || ''} · ${state.config.printerName || ''} (Queue: ${state.queueLength})`
+          : 'Not paired yet';
+
+        document.getElementById('pairingCard').style.display = state.isPaired ? 'none' : 'block';
+        document.getElementById('settingsCard').style.display = state.isPaired ? 'block' : 'none';
+
+        if (state.isPaired && !printersLoaded) {
+          printersLoaded = true;
+          const list = await api.listPrinters();
+          const sel = document.getElementById('printerSelect');
+          sel.innerHTML = '';
+          list.forEach((p) => {
+            const opt = document.createElement('option');
+            opt.value = p.name;
+            opt.textContent = p.displayName;
+            sel.appendChild(opt);
+          });
+          sel.value = state.config.selectedWindowsPrinter;
+        }
+
+        if (state.isPaired) {
+          document.getElementById('autoStartChk').checked = state.config.autoStart;
+          document.getElementById('pausedChk').checked = state.config.paused;
+        }
+
+        const activeCard = document.getElementById('activeJobCard');
+        if (state.activeJob) {
+          activeCard.style.display = 'block';
+          document.getElementById('activeJobTitle').textContent =
+            `#${state.activeJob.shortCode} · ${state.activeJob.fileName}`;
+          document.getElementById('activeJobSettings').textContent = state.activeJob.settingsSummary;
+          document.getElementById('activeJobStage').textContent = state.activeJob.stage;
+          document.getElementById('activeFreeBadge').style.display =
+            state.activeJob.source === 'ADMIN_FREE' ? 'inline-block' : 'none';
+        } else {
+          activeCard.style.display = 'none';
+        }
+
+        const logsEl = document.getElementById('logsContainer');
+        if (state.recentLogs.length === 0) {
+          logsEl.textContent = 'No print jobs yet.';
+        } else {
+          logsEl.innerHTML = state.recentLogs
+            .map(
+              (l) =>
+                `<div class="log-item"><strong>#${l.shortCode}</strong> ${l.fileName} — <strong>${l.status}</strong> <span class="muted">(${l.at})</span>${l.note ? `<div class="muted">${l.note}</div>` : ''}</div>`
+            )
+            .join('');
+        }
+      }
+
+      document.getElementById('pairBtn').onclick = async () => {
+        const errEl = document.getElementById('pairError');
+        errEl.textContent = '';
+        try {
+          const state = await api.pair({
+            serverUrl: document.getElementById('serverUrl').value,
+            pairingCode: document.getElementById('pairingCode').value,
+          });
+          render(state);
+        } catch (err) {
+          errEl.textContent = err.message || 'Pairing failed';
+        }
+      };
+
+      const saveSettings = async () => {
+        const state = await api.saveSettings({
+          selectedWindowsPrinter: document.getElementById('printerSelect').value,
+          autoStart: document.getElementById('autoStartChk').checked,
+          paused: document.getElementById('pausedChk').checked,
+        });
+        render(state);
+      };
+      document.getElementById('printerSelect').onchange = saveSettings;
+      document.getElementById('autoStartChk').onchange = saveSettings;
+      document.getElementById('pausedChk').onchange = saveSettings;
+
+      document.getElementById('testPrintBtn').onclick = async () => {
+        const msg = document.getElementById('testPrintMsg');
+        msg.textContent = 'Sending test print...';
+        const res = await api.sendTestPrint();
+        msg.textContent = res.message;
+      };
+
+      document.getElementById('openOutBtn').onclick = () => api.openVirtualOutputFolder();
+      document.getElementById('unpairBtn').onclick = async () => {
+        printersLoaded = false;
+        const state = await api.unpair();
+        render(state);
+      };
+
+      api.getState().then(render);
+      api.onStateChanged(render);
+    </script>
+  </body>
+</html>

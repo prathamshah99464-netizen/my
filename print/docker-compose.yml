@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pratham
+      POSTGRES_PASSWORD: change_me_strong_password
+      POSTGRES_DB: pratham_print
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://pratham:change_me_strong_password@postgres:5432/pratham_print?schema=public
+    volumes:
+      - uploads:/app/uploads
+    ports:
+      - "4000:4000"
+
+volumes:
+  pgdata:
+  uploads:

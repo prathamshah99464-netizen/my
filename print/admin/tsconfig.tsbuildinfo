@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/api.ts","./src/main.tsx","./src/components/historypage.tsx","./src/components/loginpage.tsx","./src/components/overviewpage.tsx","./src/components/printfreepage.tsx","./src/components/printerspage.tsx","./src/components/settingsuserspage.tsx","./src/components/transactionspage.tsx"],"version":"5.9.3"}

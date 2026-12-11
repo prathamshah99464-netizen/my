@@ -1,0 +1,21 @@
+{
+  "name": "prathams-home-print",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "server",
+    "web",
+    "admin",
+    "agent"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=web",
+    "dev:admin": "npm run dev --workspace=admin",
+    "dev:server": "npm run dev --workspace=server",
+    "build:shared": "npm run build --workspace=shared",
+    "build:web": "npm run build --workspace=web",
+    "test:shared": "npm test --workspace=shared",
+    "test": "npm run test:shared"
+  }
+}

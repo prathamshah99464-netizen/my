@@ -1,0 +1,190 @@
+// Prisma schema for Pratham's Home QR Self-Service Print System
+// Uses standard Prisma types compatible with both SQLite (local dev) and PostgreSQL (production).
+// Enum values are strictly validated via Zod and TypeScript types in @pratham/shared.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Shop {
+  id                  String          @id @default(uuid())
+  name                String          @default("Pratham's Home")
+  isOpen              Boolean         @default(true)
+  maxFileSizeMb       Int             @default(25)
+  maxCopies           Int             @default(50)
+  supportedPaperSizes Json            @default("[\"A4\",\"A3\",\"LETTER\"]")
+  saveThumbnails24h   Boolean         @default(false)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+  printers            Printer[]
+  pricingConfigs      PricingConfig[]
+}
+
+model Printer {
+  id            String          @id @default(uuid())
+  shopId        String
+  shop          Shop            @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  token         String          @unique
+  name          String
+  // PrinterStatus: ONLINE | OFFLINE | OUT_OF_PAPER
+  status        String          @default("OFFLINE")
+  lastHeartbeat DateTime?
+  agentVersion  String?
+  isActive      Boolean         @default(true)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  pricingConfig PricingConfig?
+  orders        Order[]
+  transactions  Transaction[]
+  agentTokens   AgentToken[]
+
+  @@index([shopId])
+}
+
+model PricingConfig {
+  id                    String   @id @default(uuid())
+  shopId                String
+  shop                  Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  printerId             String?  @unique
+  printer               Printer? @relation(fields: [printerId], references: [id], onDelete: Cascade)
+  // All money stored as integer paise (Rs 1.00 = 100 paise)
+  bwPerSidePaise        Int      @default(100)
+  colorPerSidePaise     Int      @default(500)
+  // Discount in basis points (e.g. 1000 = 10% off on double-sided)
+  duplexDiscountBps     Int      @default(0)
+  // Paper size multiplier in basis points (10000 = 1.0x, 20000 = 2.0x for A3)
+  a3MultiplierBps       Int      @default(20000)
+  minOrderPaise         Int      @default(0)
+  serviceFeePaise       Int      @default(0)
+  // GST in basis points (e.g. 1800 = 18%)
+  gstBps                Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model AdminUser {
+  id                 String        @id @default(uuid())
+  email              String        @unique
+  name               String
+  passwordHash       String
+  // AdminRole: OWNER | STAFF
+  role               String        @default("STAFF")
+  isActive           Boolean       @default(true)
+  dailyFreePageLimit Int?
+  failedLoginCount   Int           @default(0)
+  lockedUntil        DateTime?
+  totpSecret         String?
+  totpEnabled        Boolean       @default(false)
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  freeOrders         Order[]       @relation("AdminFreeOrders")
+  transactions       Transaction[]
+  auditLogs          AuditLog[]
+}
+
+model Order {
+  id               String        @id @default(uuid())
+  shortCode        String        @unique
+  printerId        String
+  printer          Printer       @relation(fields: [printerId], references: [id])
+  // OrderSource: CUSTOMER | ADMIN_FREE
+  source           String        @default("CUSTOMER")
+  printedByAdminId String?
+  printedByAdmin   AdminUser?    @relation("AdminFreeOrders", fields: [printedByAdminId], references: [id])
+  note             String?
+  fileKey          String?
+  fileName         String
+  mimeType         String?
+  fileSizeBytes    Int?
+  pageCount        Int           @default(0)
+  totalSheets      Int           @default(0)
+  settingsJson     Json
+  // Server-computed price in integer paise
+  amount           Int           @default(0)
+  // Actual amount charged in integer paise (0 for ADMIN_FREE)
+  amountPaid       Int           @default(0)
+  // OrderStatus: CREATED | UPLOADED | PAYMENT_PENDING | PAID | QUEUED | PRINTING | PRINTED | FAILED | REFUNDED | CANCELLED | EXPIRED
+  status           String        @default("CREATED")
+  failureReason    String?
+  // Array of { status: string, at: string (ISO UTC), note?: string }
+  statusTimeline   Json          @default("[]")
+  expiresAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  transactions     Transaction[]
+
+  @@index([printerId, createdAt])
+  @@index([status])
+  @@index([source])
+}
+
+model Transaction {
+  id                String     @id @default(uuid())
+  // Razorpay payment ID (pay_xxx) or FREE-{shortCode}
+  transactionId     String     @unique
+  // TransactionType: PAID | ADMIN_FREE
+  type              String
+  razorpayOrderId   String?
+  orderId           String
+  order             Order      @relation(fields: [orderId], references: [id])
+  // Integer paise (0 for ADMIN_FREE)
+  amountPaid        Int
+  currency          String     @default("INR")
+  // TransactionStatus: INITIATED | PENDING | SUCCESS | FAILED | REFUNDED | PARTIALLY_REFUNDED | AMOUNT_MISMATCH
+  status            String
+  method            String?
+  upiVpa            String?
+  cardLast4         String?
+  paidAt            DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  printerId         String
+  printer           Printer    @relation(fields: [printerId], references: [id])
+  adminId           String?
+  admin             AdminUser? @relation(fields: [adminId], references: [id])
+  refundId          String?
+  refundedAmount    Int?
+  refundedAt        DateTime?
+  failureReason     String?
+  rawWebhookPayload Json?
+
+  @@index([razorpayOrderId])
+  @@index([paidAt])
+  @@index([status])
+  @@index([printerId])
+  @@index([type])
+}
+
+model AgentToken {
+  id               String    @id @default(uuid())
+  printerId        String
+  printer          Printer   @relation(fields: [printerId], references: [id], onDelete: Cascade)
+  tokenHash        String    @unique
+  pairingCode      String?   @unique
+  pairingExpiresAt DateTime?
+  isRevoked        Boolean   @default(false)
+  lastUsedAt       DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([printerId])
+}
+
+model AuditLog {
+  id         String     @id @default(uuid())
+  adminId    String?
+  admin      AdminUser? @relation(fields: [adminId], references: [id])
+  action     String
+  targetType String?
+  targetId   String?
+  details    Json?
+  ipAddress  String?
+  createdAt  DateTime   @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([action])
+}
